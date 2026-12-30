@@ -1,0 +1,51 @@
+name: Put the game online
+# Builds the newest main of Maximilian-Barnicle/dreadnova and publishes it here, but only when the site shows an older version.
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: online
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: Maximilian-Barnicle/dreadnova, ref: main, persist-credentials: false }
+      - id: check
+        run: |
+          new=$(git rev-parse HEAD)
+          live=$(curl -fsSL "https://dreadnova-game.github.io/version.txt?$GITHUB_RUN_ID" || true)
+          echo "code: $new, live: ${live:0:40}"
+          if [ "$new" = "$live" ]; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - if: steps.check.outputs.changed == 'true'
+        run: |
+          npm ci
+          npm run build
+          git rev-parse HEAD | tr -d '\n' > dist/version.txt
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+  online:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - id: page
+        uses: actions/deploy-pages@v4
